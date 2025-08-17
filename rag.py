@@ -5,10 +5,8 @@ RAG (Retrieval-Augmented Generation) application.
 
 import argparse
 import logging
-import os
 import sys
 from pathlib import Path
-from pathlib import PosixPath
 
 # from openai import OpenAI
 import chromadb
