@@ -36,20 +36,12 @@ def measure_time(func):
         start = time.perf_counter()
         result = func(*args, **kwargs)
         end = time.perf_counter()
-        log.debug(f"{func.__name__} took {end - start:.4f} seconds")
+        log.warning(f"{func.__name__} took {end - start:.4f} seconds")
         return result
     return wrapper
 
-def create_embeddings():
-    # TODO
-
-def dostuff(source, question):
-    # Init clients
-    log.info("Initializing ChromaDB client and SentenceTransformer model")
-    chroma_client = chromadb.Client()
-    collection = chroma_client.create_collection("docs")
-    model = SentenceTransformer('all-MiniLM-L6-v2')
-    
+@measure_time
+def create_embeddings(source, model, collection):
     # Get all files from source directory
     source_path = Path(source).expanduser().resolve()
     if not source_path.exists():
@@ -88,7 +80,7 @@ def dostuff(source, question):
                 except Exception as e:
                     log.error(f"Error reading document: {e}")
                     # TODO: accept partial ingestion failures
-                    return
+                    raise e
             else:
                 with open(file_path, 'r', encoding='utf-8') as f:
                     content = f.read()
@@ -112,9 +104,28 @@ def dostuff(source, question):
         except Exception as e:
             log.error(f"Error processing {file_path}: {e}")
             # TODO: accept partial ingestion failures
-            return
+            raise e
 
     log.info(f"Total chunks stored: {chunk_id}")
+
+@measure_time
+def llm_query(prompt):
+    log.info("Generating response with ollama")
+    response = ollama.chat(
+        model="mistral:7b-instruct",
+        messages=[{"role": "user", "content": prompt}]
+    )
+
+    log.info(response['message']['content'])
+
+def dostuff(source, question):
+    # Init clients
+    log.info("Initializing ChromaDB client and SentenceTransformer model")
+    chroma_client = chromadb.Client()
+    collection = chroma_client.create_collection("docs")
+    model = SentenceTransformer('all-MiniLM-L6-v2')
+    
+    create_embeddings(source, model, collection)
     
     # Query the collection
     log.debug(f"Querying collection for: {question}")
@@ -130,13 +141,7 @@ def dostuff(source, question):
 
     prompt = f"Answer the following based only on the context:\n\n{context}\n\nQuestion: {question}\nAnswer:"
 
-    log.info("Generating response with Ollama")
-    response = ollama.chat(
-        model="mixtral:8x7b",
-        messages=[{"role": "user", "content": prompt}]
-    )
-
-    print(response['message']['content'])
+    llm_query(prompt)
 
 
 def create_parser():
