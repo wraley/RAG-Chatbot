@@ -1,0 +1,5 @@
+argparse
+chromadb
+sentence_transformers
+python-docx
+functools
