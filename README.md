@@ -21,3 +21,9 @@ curl -fsSL https://ollama.com/install.sh | sh
 ollama pull mixtral:8x7b
 
 ```
+
+## usage
+
+```
+./rag -v query "what job did I work at in 2024?" --source ~/Documents
+```

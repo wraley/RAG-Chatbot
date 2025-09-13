@@ -7,26 +7,39 @@ import argparse
 import logging
 import sys
 from pathlib import Path
-
-# from openai import OpenAI
+from typing import List, Set
+import json
 import chromadb
 import ollama
 from sentence_transformers import SentenceTransformer
 from docx import Document
+
 import time
 from functools import wraps
+from chromadb.config import Settings
+
 
 # Configure logging
-log = logging.getLogger(__name__)
+log = logging.getLogger('rag')
+
+PERSISTENT_STATE_PATH = './persistent_state'
+CHROMA_COLLECTION_NAME = 'docs'
+METADATA_KEY_FILEPATH = 'source_filepath'
+SUPPORTED_FILE_TYPES = {'.txt', '.md', '.py', '.js', '.html', '.css', '.json', '.xml', '.csv', '.doc', '.docx'}
+METRICS = {}
 
 def setup_logging(verbose=False):
     """Configure logging based on verbosity level."""
     level = logging.DEBUG if verbose else logging.INFO
     logging.basicConfig(
-        level=level,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+        level=logging.WARNING,
+        format='%(asctime)s - %(name)s - %(filename)s:%(lineno)d - %(levelname)s - %(message)s',
         datefmt='%Y-%m-%d %H:%M:%S'
     )
+    log.setLevel(level)
+
+    # Set the logging level for a specific dependency logger (e.g., 'urllib3')
+    # logging.getLogger('urllib3').setLevel(logging.WARNING)
 
 def measure_time(func):
     @wraps(func)
@@ -34,9 +47,41 @@ def measure_time(func):
         start = time.perf_counter()
         result = func(*args, **kwargs)
         end = time.perf_counter()
-        log.warning(f"{func.__name__} took {end - start:.4f} seconds")
+        func_name = func.__name__
+        latency = round(end - start, 4)
+
+        log.debug(f"{func_name} took {end - start:.4f} seconds")
+        log.debug(f"{func_name} took {latency} seconds")
+
+        METRICS[f"{func_name}.time"] = latency
         return result
     return wrapper
+
+def get_all_embedded_files(collection: chromadb.Collection) -> Set[str]:
+    results = collection.get()
+    files = set()
+
+    total_documents = collection.count()
+    log.debug(f"Found {total_documents} documents in the collection.\n")
+
+    if results['documents'] is None or results['metadatas'] is None:
+        log.warning("Expected documents or metadata to not be None!")
+        return files
+
+    if results['ids']:
+        for i in range(len(results['ids'])):
+
+            # Access metadata to see the original source filename if it was stored
+            # The key for the source file can vary based on how it was indexed.
+            # Common keys include 'source', 'file_name', or 'filename'.
+            metadata = results['metadatas'][i]
+            if metadata:
+                # log.debug(f"Metadata: {metadata}")
+                files.add(metadata.get(METADATA_KEY_FILEPATH))
+    else:
+        log.warning("No documents found in the collection.")
+
+    return files
 
 @measure_time
 def create_embeddings(source, model, collection):
@@ -49,30 +94,42 @@ def create_embeddings(source, model, collection):
     log.info(f"Processing files from: {source_path}")
     
     # List all text files in the directory
-    text_extensions = {'.txt', '.md', '.py', '.js', '.html', '.css', '.json', '.xml', '.csv', '.doc', '.docx'}
-    files = []
+    files: List[Path] = []
     for file_path in source_path.rglob('*'):
-        if file_path.is_file() and file_path.suffix.lower() in text_extensions:
+        if file_path.is_file() and file_path.suffix.lower() in SUPPORTED_FILE_TYPES:
             files.append(file_path)
-        else:
-            log.debug(f"Skipping {file_path} because it is not a valid text file")
+        # else:
+            # log.debug(f"Skipping {file_path} because it is not a valid text file")
     
     if len(files) == 0:
         log.error("Failed to find any valid text files to process")
         return
 
-    log.info(f"Found {len(files)} files to process")
+    log.info(f"Found {len(files)} files in source dir")
+
+    # lookup files we've already cached
+    # TODO: we assume that files dont change
+    # implement a way to clear cache, or to compare if files have changed
+    cached_files: Set[str] = get_all_embedded_files(collection)
+    log.info(f"Found cached files: {cached_files}")
     
     # Process each file
     chunk_id = 0
     for file_path in files:
+        if str(file_path) in cached_files:
+            log.debug(f"Skipping embedding creation for {file_path} because it has already been processed")
+            continue
+        log.debug(f"{file_path} is new file to index")
         try:
             # Read file content
             content = ''
             # word docs require special handling
-            if file_path.suffix in ['.doc', '.docx']:
+            # if a word doc is in use it will create a special "~$" lock file which
+            #   should not be parsed as it contains no useful information
+            if file_path.suffix in ['.doc', '.docx'] and "~$" not in str(file_path):
                 try:
-                    document = Document(file_path)
+                    log.debug(f"Reading Word Document at {file_path}")
+                    document = Document(str(file_path))
                     for paragraph in document.paragraphs:
                         content += paragraph.text
                 except Exception as e:
@@ -84,6 +141,7 @@ def create_embeddings(source, model, collection):
                     content = f.read()
             
             # Chunk into 500 character blocks
+            # TODO: better chunking strategy
             chunks = [content[i:i+500] for i in range(0, len(content), 500)]
             
             # Create embeddings and store in ChromaDB
@@ -94,7 +152,7 @@ def create_embeddings(source, model, collection):
                         ids=[str(chunk_id)],
                         documents=[chunk],
                         embeddings=[embedding],
-                        metadatas=[{"source": str(file_path), "chunk_index": chunk_id}]
+                        metadatas=[{METADATA_KEY_FILEPATH: str(file_path), "chunk_index": chunk_id}]
                     )
                     chunk_id += 1
             
@@ -114,13 +172,20 @@ def llm_query(prompt):
         messages=[{"role": "user", "content": prompt}]
     )
 
-    log.info(response['message']['content'])
+    log.info("Response: " + response['message']['content'])
 
-def dostuff(source, question):
+def dostuff(source: str, question: str, clean: bool):
     # Init clients
-    log.info("Initializing ChromaDB client and SentenceTransformer model")
-    chroma_client = chromadb.Client()
-    collection = chroma_client.create_collection("docs")
+    log.info(f"Initializing ChromaDB client (path={PERSISTENT_STATE_PATH}) and SentenceTransformer model")
+    chroma_client = chromadb.PersistentClient(path=PERSISTENT_STATE_PATH, settings=Settings(anonymized_telemetry=False))
+
+    if clean:
+        try:
+            chroma_client.delete_collection(name=CHROMA_COLLECTION_NAME)
+        except chromadb.errors.NotFoundError:
+            log.warning("Requested to delete collection with name 'test' with '--clean' but no such collection exists")
+
+    collection = chroma_client.get_or_create_collection(name=CHROMA_COLLECTION_NAME)
     model = SentenceTransformer('all-MiniLM-L6-v2')
     
     create_embeddings(source, model, collection)
@@ -163,7 +228,6 @@ def create_parser():
         metavar="COMMAND"
     )
     
-    # Query command
     query_parser = subparsers.add_parser(
         "query",
         help="Query the indexed documents",
@@ -178,6 +242,11 @@ def create_parser():
         default="~/Documents",
         required=True,
         help="Path to source directory"
+    )
+    query_parser.add_argument(
+        "-c", "--clean",
+        action="store_true",
+        help="Enable verbose output"
     )
     
     return parser
@@ -200,9 +269,10 @@ def main():
     if args.command == "query":
         question = args.question
         source = args.source
-        log.info(f"Starting RAG query: '{question}' in source: '{source}'")
-        dostuff(source, question)
-
+        clean = args.clean
+        log.info(f"Starting RAG query: '{question}' in source: '{source}' with clean={clean}")
+        dostuff(source, question, clean)
+        log.info(f"\n{json.dumps(METRICS, indent=4)}")
     else:
         log.error(f"Invalid command {args.command}")
         raise Exception(f"Invalid command {args.command}")
