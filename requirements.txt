@@ -3,3 +3,4 @@ chromadb
 sentence_transformers
 python-docx
 functools
+pypdf

@@ -26,4 +26,5 @@ ollama pull mixtral:8x7b
 
 ```
 ./rag -v query "what job did I work at in 2024?" --source ~/Documents
+./rag query "what job did I work at in 2024?" --clean
 ```

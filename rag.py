@@ -13,6 +13,7 @@ import chromadb
 import ollama
 from sentence_transformers import SentenceTransformer
 from docx import Document
+from pypdf import PdfReader
 
 import time
 from functools import wraps
@@ -25,7 +26,7 @@ log = logging.getLogger('rag')
 PERSISTENT_STATE_PATH = './persistent_state'
 CHROMA_COLLECTION_NAME = 'docs'
 METADATA_KEY_FILEPATH = 'source_filepath'
-SUPPORTED_FILE_TYPES = {'.txt', '.md', '.py', '.js', '.html', '.css', '.json', '.xml', '.csv', '.doc', '.docx'}
+SUPPORTED_FILE_TYPES = {'.txt', '.md', '.py', '.js', '.html', '.css', '.json', '.xml', '.csv', '.doc', '.docx', '.pdf'}
 METRICS = {}
 
 def setup_logging(verbose=False):
@@ -39,7 +40,7 @@ def setup_logging(verbose=False):
     log.setLevel(level)
 
     # Set the logging level for a specific dependency logger (e.g., 'urllib3')
-    # logging.getLogger('urllib3').setLevel(logging.WARNING)
+    logging.getLogger('pypdf').setLevel(logging.ERROR)
 
 def measure_time(func):
     @wraps(func)
@@ -50,7 +51,6 @@ def measure_time(func):
         func_name = func.__name__
         latency = round(end - start, 4)
 
-        log.debug(f"{func_name} took {end - start:.4f} seconds")
         log.debug(f"{func_name} took {latency} seconds")
 
         METRICS[f"{func_name}.time"] = latency
@@ -136,6 +136,16 @@ def create_embeddings(source, model, collection):
                     log.error(f"Error reading document: {e}")
                     # TODO: accept partial ingestion failures
                     raise e
+            elif file_path.suffix == '.pdf':
+                try:
+                    log.debug(f"Reading PDF Document at {file_path}")
+                    reader = PdfReader(str(file_path))
+                    for page in reader.pages:
+                        content += page.extract_text()
+                except Exception as e:
+                    log.error(f"Error reading PDF: {e}")
+                    # TODO: accept partial ingestion failures
+                    raise e
             else:
                 with open(file_path, 'r', encoding='utf-8') as f:
                     content = f.read()
@@ -193,19 +203,21 @@ def dostuff(source: str, question: str, clean: bool):
     # Query the collection
     log.debug(f"Querying collection for: {question}")
     query_embedding = model.encode(question).tolist()
-    results = collection.query(
+    results: chromadb.QueryResult = collection.query(
         query_embeddings=[query_embedding],
         n_results=5
     )
+    if results['documents'] is None:
+        raise Exception("Expected results documents but found None")
     
+    result_document = results['documents'][0]
     # Get context from retrieved chunks
-    context = "\n\n".join(results['documents'][0])
+    context = "\n\n".join(result_document)
     log.debug(f"Retrieved {len(results['documents'][0])} chunks for context")
 
     prompt = f"Answer the following based only on the context:\n\n{context}\n\nQuestion: {question}\nAnswer:"
 
     llm_query(prompt)
-
 
 def create_parser():
     """Create and configure the argument parser."""
@@ -240,7 +252,6 @@ def create_parser():
         "--source",
         type=str,
         default="~/Documents",
-        required=True,
         help="Path to source directory"
     )
     query_parser.add_argument(
