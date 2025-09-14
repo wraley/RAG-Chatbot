@@ -114,7 +114,14 @@ function App() {
           </div>
         )}
 
-        {response && (
+        {isLoading && (
+          <div className="loading-container">
+            <div className="loading-spinner"></div>
+            <div className="loading-text">Processing your request...</div>
+          </div>
+        )}
+
+        {response && !isLoading && (
           <div className="response-container">
             <h3>Response:</h3>
             <div className="response-content">
