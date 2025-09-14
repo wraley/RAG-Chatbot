@@ -1,3 +1,4 @@
+import json
 from typing import Union
 from fastapi import FastAPI
 import chromadb
@@ -6,7 +7,10 @@ from chromadb.config import Settings
 from chromadb.api import ClientAPI
 
 from constants import CHROMA_COLLECTION_NAME, DEFAULT_DOCUMENT_SOURCE, PERSISTENT_STATE_PATH
-from rag import dostuff
+from rag import dostuff, clean
+from util import METRICS, setup_logging
+
+setup_logging(verbose=True)
 
 app = FastAPI()
 log = logging.getLogger('rag')
@@ -17,22 +21,19 @@ CHROMA_CLIENT: ClientAPI = chromadb.PersistentClient(
 )
 
 @app.get("/query")
-async def root(
+async def route_query(
     question: str,
     source: Union[str, None] = DEFAULT_DOCUMENT_SOURCE
 ):
     answer = dostuff(CHROMA_CLIENT, source, question) # pyright: ignore[reportArgumentType]
+    log.info(f"\n{json.dumps(METRICS, indent=4)}")
     return {
         'response': answer
     }
 
 @app.post("/clean")
-async def clean(collection: Union[str, None] = CHROMA_COLLECTION_NAME):
-    if clean:
-        try:
-            CHROMA_CLIENT.delete_collection(name=collection) # pyright: ignore[reportArgumentType]
-        except chromadb.errors.NotFoundError:
-            log.warning("Requested to delete collection with name 'test' with '--clean' but no such collection exists")
+async def route_clean(collection: Union[str, None] = CHROMA_COLLECTION_NAME):
+    clean(CHROMA_CLIENT, collection) # pyright: ignore[reportArgumentType]
 
     return {
         'message': f'deleted collection {collection}'

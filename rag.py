@@ -3,58 +3,22 @@
 RAG (Retrieval-Augmented Generation) application.
 """
 
-import argparse
 import logging
-import sys
 from pathlib import Path
 from typing import List, Set
-import json
 import chromadb
 import ollama
 from sentence_transformers import SentenceTransformer
 from docx import Document
 from pypdf import PdfReader
-
-import time
-from functools import wraps
-from chromadb.config import Settings
 from chromadb.api import ClientAPI
 
-from constants import CHROMA_COLLECTION_NAME, DEFAULT_DOCUMENT_SOURCE, METADATA_KEY_FILEPATH, PERSISTENT_STATE_PATH, SUPPORTED_FILE_TYPES
+from constants import CHROMA_COLLECTION_NAME, METADATA_KEY_FILEPATH, SUPPORTED_FILE_TYPES
+from util import measure_time
 
 
 # Configure logging
 log = logging.getLogger('rag')
-
-METRICS = {}
-
-def setup_logging(verbose=False):
-    """Configure logging based on verbosity level."""
-    level = logging.DEBUG if verbose else logging.INFO
-    logging.basicConfig(
-        level=logging.WARNING,
-        format='%(asctime)s - %(name)s - %(filename)s:%(lineno)d - %(levelname)s - %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S'
-    )
-    log.setLevel(level)
-
-    # Set the logging level for a specific dependency logger (e.g., 'urllib3')
-    logging.getLogger('pypdf').setLevel(logging.ERROR)
-
-def measure_time(func):
-    @wraps(func)
-    def wrapper(*args, **kwargs):
-        start = time.perf_counter()
-        result = func(*args, **kwargs)
-        end = time.perf_counter()
-        func_name = func.__name__
-        latency = round(end - start, 4)
-
-        log.debug(f"{func_name} took {latency} seconds")
-
-        METRICS[f"{func_name}.time"] = latency
-        return result
-    return wrapper
 
 def get_all_embedded_files(collection: chromadb.Collection) -> Set[str]:
     results = collection.get()
@@ -210,87 +174,8 @@ def dostuff(chroma_client: ClientAPI, source: str, question: str) -> str:
 
     return llm_query(prompt)
 
-def create_parser():
-    """Create and configure the argument parser."""
-    parser = argparse.ArgumentParser(
-        description="RAG (Retrieval-Augmented Generation) application",
-        formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    
-    # Add common arguments
-    parser.add_argument(
-        "-v", "--verbose",
-        action="store_true",
-        help="Enable verbose output"
-    )
-    
-    # Create subparsers for different commands
-    subparsers = parser.add_subparsers(
-        dest="command",
-        help="Available commands",
-        metavar="COMMAND"
-    )
-    
-    query_parser = subparsers.add_parser(
-        "query",
-        help="Query the indexed documents",
-    )
-    query_parser.add_argument(
-        "question",
-        help="Question to ask",
-    )
-    query_parser.add_argument(
-        "--source",
-        type=str,
-        default=DEFAULT_DOCUMENT_SOURCE,
-        help="Path to source directory"
-    )
-    query_parser.add_argument(
-        "-c", "--clean",
-        action="store_true",
-        help="Enable verbose output"
-    )
-    
-    return parser
-
-
-def main():
-    """Main entry point."""
-    parser = create_parser()
-    args = parser.parse_args()
-    
-    # Setup logging based on verbosity
-    setup_logging(args.verbose)
-    
-    if not args.command:
-        parser.print_help()
-        sys.exit(1)
-    
-    log.debug(f"Running command: {args.command}")
-    
-    if args.command == "query":
-        question = args.question
-        source = args.source
-        clean = args.clean
-        
-        log.info(f"Starting RAG query: '{question}' in source: '{source}' with clean={clean}")
-        
-        # Init clients
-        log.info(f"Initializing ChromaDB client (path={PERSISTENT_STATE_PATH}) and SentenceTransformer model")
-        chroma_client: ClientAPI = chromadb.PersistentClient(path=PERSISTENT_STATE_PATH, settings=Settings(anonymized_telemetry=False))
-        
-        if clean:
-            try:
-                chroma_client.delete_collection(name=CHROMA_COLLECTION_NAME)
-            except chromadb.errors.NotFoundError:
-                log.warning("Requested to delete collection with name 'test' with '--clean' but no such collection exists")
-        
-        dostuff(chroma_client, source, question)
-
-        log.info(f"\n{json.dumps(METRICS, indent=4)}")
-    else:
-        log.error(f"Invalid command {args.command}")
-        raise Exception(f"Invalid command {args.command}")
-
-if __name__ == "__main__":
-    main()
+def clean(chroma_client: ClientAPI, collection: str):
+    try:
+        chroma_client.delete_collection(name=collection) # pyright: ignore[reportArgumentType]
+    except chromadb.errors.NotFoundError: # pyright: ignore[reportAttributeAccessIssue]
+        log.warning("Requested to delete collection with name 'test' with '--clean' but no such collection exists")

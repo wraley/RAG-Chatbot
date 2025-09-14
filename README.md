@@ -19,7 +19,6 @@ deactivate
 curl -fsSL https://ollama.com/install.sh | sh
 
 ollama pull mixtral:8x7b
-
 ```
 
 ## usage
@@ -33,8 +32,9 @@ ollama pull mixtral:8x7b
 
 ### api
 https://fastapi.tiangolo.com/tutorial/
+
 ```
-fastapi dev main
+fastapi dev api.py
 http://127.0.0.1:8000/query/?question=what%20job%20did%20I%20work%20at%20in%202024%3F&clean=false&source=~%2FDocuments
 http://127.0.0.1:8000/clean
 http://127.0.0.1:8000/clean/~%2FDocuments
@@ -47,3 +47,8 @@ http://127.0.0.1:8000/docs
 # but there is also redoc
 http://127.0.0.1:8000/redoc
 ```
+
+#### docs
+
+Highly recommend this one for interactive API experience
+http://127.0.0.1:8000/docs
