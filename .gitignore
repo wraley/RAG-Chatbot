@@ -1,2 +1,3 @@
 venv/
 persistent_state
+*node_modules*

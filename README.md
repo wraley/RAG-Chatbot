@@ -52,3 +52,11 @@ http://127.0.0.1:8000/redoc
 
 Highly recommend this one for interactive API experience
 http://127.0.0.1:8000/docs
+
+
+### frontend
+```
+cd ui
+npm install
+npm start
+```
