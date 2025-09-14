@@ -18,15 +18,14 @@ from pypdf import PdfReader
 import time
 from functools import wraps
 from chromadb.config import Settings
+from chromadb.api import ClientAPI
+
+from constants import CHROMA_COLLECTION_NAME, DEFAULT_DOCUMENT_SOURCE, METADATA_KEY_FILEPATH, PERSISTENT_STATE_PATH, SUPPORTED_FILE_TYPES
 
 
 # Configure logging
 log = logging.getLogger('rag')
 
-PERSISTENT_STATE_PATH = './persistent_state'
-CHROMA_COLLECTION_NAME = 'docs'
-METADATA_KEY_FILEPATH = 'source_filepath'
-SUPPORTED_FILE_TYPES = {'.txt', '.md', '.py', '.js', '.html', '.css', '.json', '.xml', '.csv', '.doc', '.docx', '.pdf'}
 METRICS = {}
 
 def setup_logging(verbose=False):
@@ -175,26 +174,18 @@ def create_embeddings(source, model, collection):
     log.info(f"Total chunks stored: {chunk_id}")
 
 @measure_time
-def llm_query(prompt):
+def llm_query(prompt) -> str:
     log.info("Generating response with ollama")
-    response = ollama.chat(
+    chat_response: ollama.ChatResponse = ollama.chat(
         model="mistral:7b-instruct",
         messages=[{"role": "user", "content": prompt}]
     )
 
-    log.info("Response: " + response['message']['content'])
+    answer = chat_response['message']['content']
+    log.info(f"Response: {answer}")
+    return answer
 
-def dostuff(source: str, question: str, clean: bool):
-    # Init clients
-    log.info(f"Initializing ChromaDB client (path={PERSISTENT_STATE_PATH}) and SentenceTransformer model")
-    chroma_client = chromadb.PersistentClient(path=PERSISTENT_STATE_PATH, settings=Settings(anonymized_telemetry=False))
-
-    if clean:
-        try:
-            chroma_client.delete_collection(name=CHROMA_COLLECTION_NAME)
-        except chromadb.errors.NotFoundError:
-            log.warning("Requested to delete collection with name 'test' with '--clean' but no such collection exists")
-
+def dostuff(chroma_client: ClientAPI, source: str, question: str) -> str:
     collection = chroma_client.get_or_create_collection(name=CHROMA_COLLECTION_NAME)
     model = SentenceTransformer('all-MiniLM-L6-v2')
     
@@ -217,7 +208,7 @@ def dostuff(source: str, question: str, clean: bool):
 
     prompt = f"Answer the following based only on the context:\n\n{context}\n\nQuestion: {question}\nAnswer:"
 
-    llm_query(prompt)
+    return llm_query(prompt)
 
 def create_parser():
     """Create and configure the argument parser."""
@@ -251,7 +242,7 @@ def create_parser():
     query_parser.add_argument(
         "--source",
         type=str,
-        default="~/Documents",
+        default=DEFAULT_DOCUMENT_SOURCE,
         help="Path to source directory"
     )
     query_parser.add_argument(
@@ -281,8 +272,21 @@ def main():
         question = args.question
         source = args.source
         clean = args.clean
+        
         log.info(f"Starting RAG query: '{question}' in source: '{source}' with clean={clean}")
-        dostuff(source, question, clean)
+        
+        # Init clients
+        log.info(f"Initializing ChromaDB client (path={PERSISTENT_STATE_PATH}) and SentenceTransformer model")
+        chroma_client: ClientAPI = chromadb.PersistentClient(path=PERSISTENT_STATE_PATH, settings=Settings(anonymized_telemetry=False))
+        
+        if clean:
+            try:
+                chroma_client.delete_collection(name=CHROMA_COLLECTION_NAME)
+            except chromadb.errors.NotFoundError:
+                log.warning("Requested to delete collection with name 'test' with '--clean' but no such collection exists")
+        
+        dostuff(chroma_client, source, question)
+
         log.info(f"\n{json.dumps(METRICS, indent=4)}")
     else:
         log.error(f"Invalid command {args.command}")

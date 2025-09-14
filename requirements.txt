@@ -4,3 +4,4 @@ sentence_transformers
 python-docx
 functools
 pypdf
+fastapi[standard]
