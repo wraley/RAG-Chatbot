@@ -1,20 +1,25 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import './App.css';
 
 function App() {
+  // initialize state
   const [question, setQuestion] = useState('');
   const [source, setSource] = useState('');
   const [response, setResponse] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [transactions, setTransactions] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   const handleQuery = async (e) => {
     e.preventDefault();
     if (!question.trim()) {
+      // reject empty inputs
       setError('Please enter a question');
       return;
     }
 
+    // reset state
     setIsLoading(true);
     setError('');
     setResponse('');
@@ -25,18 +30,43 @@ function App() {
         queryParams.append('source', source);
       }
 
+      // package.json defines "proxy": "http://localhost:8000"
+      // so all requests not handled by react wil be forwarded to backend app
       const res = await fetch(`/query?${queryParams}`);
       if (!res.ok) {
         throw new Error(`HTTP error! status: ${res.status}`);
       }
       const data = await res.json();
       setResponse(data.response);
+      // Refresh transaction history after successful query
+      fetchTransactionHistory();
     } catch (err) {
       setError(`Error: ${err.message}`);
     } finally {
       setIsLoading(false);
     }
   };
+
+  const fetchTransactionHistory = async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch('/list');
+      if (!res.ok) {
+        throw new Error(`HTTP error! status: ${res.status}`);
+      }
+      const data = await res.json();
+      setTransactions(data);
+    } catch (err) {
+      console.error('Error fetching transaction history:', err);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  // Fetch transaction history on component mount
+  useEffect(() => {
+    fetchTransactionHistory();
+  }, []);
 
   const handleClean = async () => {
     setIsLoading(true);
@@ -64,6 +94,37 @@ function App() {
       </header>
 
       <main className="App-main">
+        {/* Transaction History Section */}
+        <div className="history-container">
+          <h3>Transaction History</h3>
+          {historyLoading ? (
+            <div className="history-loading">Loading history...</div>
+          ) : (
+            <div className="history-list">
+              {transactions.length === 0 ? (
+                <div className="no-history">No transaction history yet. Ask your first question!</div>
+              ) : (
+                transactions
+                  .slice()
+                  .reverse() // Show most recent first
+                  .map((transaction, index) => (
+                    <div key={transaction.id || index} className="history-item">
+                      <div className="history-timestamp">
+                        {new Date(transaction.timestamp).toLocaleString()}
+                      </div>
+                      <div className="history-question">
+                        <strong>Q:</strong> {transaction.question}
+                      </div>
+                      <div className="history-response">
+                        <strong>A:</strong> {transaction.response}
+                      </div>
+                    </div>
+                  ))
+              )}
+            </div>
+          )}
+        </div>
+
         <form onSubmit={handleQuery} className="query-form">
           <div className="input-group">
             <label htmlFor="question">Question:</label>

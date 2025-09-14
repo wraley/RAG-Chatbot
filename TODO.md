@@ -1,10 +1,5 @@
 ## todo
-- input my quantum computing book and see what happens
-- build python fastapi for persistentce
 - built react app which can drop and drop files
-
-
-
-## done
-- test persistence
-- parse PDFs
+- feed transaction history into context
+- add option to clear transaction history
+- add option for multiple conversations

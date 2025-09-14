@@ -209,4 +209,110 @@
   .loading-container {
     padding: 2rem 1.5rem;
   }
+
+  .history-container {
+    margin-bottom: 1rem;
+  }
+
+  .history-list {
+    max-height: 200px;
+  }
+}
+
+/* Transaction History Styles */
+.history-container {
+  background: white;
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+  margin-bottom: 2rem;
+  max-height: 33vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.history-container h3 {
+  color: #333;
+  margin-bottom: 1rem;
+  font-size: 1.25rem;
+  flex-shrink: 0;
+}
+
+.history-loading {
+  text-align: center;
+  color: #666;
+  padding: 2rem;
+  font-style: italic;
+}
+
+.history-list {
+  overflow-y: auto;
+  flex: 1;
+  max-height: calc(33vh - 80px);
+}
+
+.no-history {
+  text-align: center;
+  color: #666;
+  padding: 2rem;
+  font-style: italic;
+}
+
+.history-item {
+  border-bottom: 1px solid #e1e5e9;
+  padding: 1rem 0;
+  margin-bottom: 1rem;
+}
+
+.history-item:last-child {
+  border-bottom: none;
+  margin-bottom: 0;
+}
+
+.history-timestamp {
+  font-size: 0.85rem;
+  color: #999;
+  margin-bottom: 0.5rem;
+}
+
+.history-question {
+  margin-bottom: 0.75rem;
+  color: #333;
+  line-height: 1.4;
+}
+
+.history-question strong {
+  color: #667eea;
+}
+
+.history-response {
+  color: #555;
+  line-height: 1.5;
+  background: #f8f9fa;
+  padding: 0.75rem;
+  border-radius: 6px;
+  border-left: 3px solid #667eea;
+}
+
+.history-response strong {
+  color: #764ba2;
+}
+
+/* Custom scrollbar for history list */
+.history-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.history-list::-webkit-scrollbar-track {
+  background: #f1f1f1;
+  border-radius: 3px;
+}
+
+.history-list::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
+  border-radius: 3px;
+}
+
+.history-list::-webkit-scrollbar-thumb:hover {
+  background: #a8a8a8;
 }

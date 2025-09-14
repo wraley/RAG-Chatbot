@@ -59,4 +59,5 @@ http://127.0.0.1:8000/docs
 cd ui
 npm install
 npm start
+http://localhost:3000
 ```
