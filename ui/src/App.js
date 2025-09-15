@@ -8,8 +8,11 @@ function App() {
   const [response, setResponse] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [historyError, setHistoryError] = useState('');
   const [transactions, setTransactions] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyHeight, setHistoryHeight] = useState(300); // Default height in pixels
+  const [isResizing, setIsResizing] = useState(false);
 
   const handleQuery = async (e) => {
     e.preventDefault();
@@ -41,6 +44,7 @@ function App() {
       // Refresh transaction history after successful query
       fetchTransactionHistory();
     } catch (err) {
+      console.error('Error invoking query API:', err);
       setError(`Error: ${err.message}`);
     } finally {
       setIsLoading(false);
@@ -58,6 +62,7 @@ function App() {
       setTransactions(data);
     } catch (err) {
       console.error('Error fetching transaction history:', err);
+      setHistoryError(`Error: ${err.message}`);
     } finally {
       setHistoryLoading(false);
     }
@@ -67,6 +72,43 @@ function App() {
   useEffect(() => {
     fetchTransactionHistory();
   }, []);
+
+  // Handle resize functionality
+  const handleMouseDown = (e) => {
+    setIsResizing(true);
+    e.preventDefault();
+  };
+
+  useEffect(() => {
+    const handleMouseMove = (e) => {
+      if (!isResizing) return;
+
+      const containerRect = document.querySelector('.history-container').getBoundingClientRect();
+      const newHeight = e.clientY - containerRect.top;
+
+      // Set minimum and maximum heights
+      const minHeight = 150;
+      const maxHeight = window.innerHeight * 0.6;
+
+      if (newHeight >= minHeight && newHeight <= maxHeight) {
+        setHistoryHeight(newHeight);
+      }
+    };
+
+    const handleMouseUp = () => {
+      setIsResizing(false);
+    };
+
+    if (isResizing) {
+      document.addEventListener('mousemove', handleMouseMove);
+      document.addEventListener('mouseup', handleMouseUp);
+    }
+
+    return () => {
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isResizing]);
 
   const handleClean = async () => {
     setIsLoading(true);
@@ -95,8 +137,13 @@ function App() {
 
       <main className="App-main">
         {/* Transaction History Section */}
-        <div className="history-container">
+        <div className="history-container" style={{ height: `${historyHeight}px` }}>
           <h3>Transaction History</h3>
+          {historyError && (
+          <div className="error-message">
+            {historyError}
+          </div>
+        )}
           {historyLoading ? (
             <div className="history-loading">Loading history...</div>
           ) : (
@@ -123,6 +170,14 @@ function App() {
               )}
             </div>
           )}
+          {/* Resize handle */}
+          <div
+            className="resize-handle"
+            onMouseDown={handleMouseDown}
+            style={{ cursor: isResizing ? 'row-resize' : 'se-resize' }}
+          >
+            <div className="resize-icon">⋰</div>
+          </div>
         </div>
 
         <form onSubmit={handleQuery} className="query-form">

@@ -6,12 +6,13 @@ import chromadb
 import logging
 from chromadb.config import Settings
 from chromadb.api import ClientAPI
+from sqlalchemy import Engine
 from sqlmodel import create_engine, SQLModel, Session
 
 from constants import CHROMA_COLLECTION_NAME, DEFAULT_DOCUMENT_SOURCE, PERSISTENT_STATE_PATH
-from rag import dostuff, clean
+from rag import dostuff, clean, list_history
 from util import METRICS, setup_logging
-from models import Transaction
+from models import HistoryItem
 
 setup_logging(verbose=True)
 
@@ -21,18 +22,17 @@ CHROMA_CLIENT: ClientAPI = chromadb.PersistentClient(
     path=PERSISTENT_STATE_PATH,
     settings=Settings(anonymized_telemetry=False)
 )
-
-SQLLITE_FILE_NAME = "/persistent_state/transactions.db"
+SQLLITE_FILE_NAME = "./persistent_state/transactions.db"
 SQLLITE_URL = f"sqlite:///{SQLLITE_FILE_NAME}"
-engine = create_engine(SQLLITE_URL)
+ENGINE: Engine = create_engine(SQLLITE_URL, echo=True)
 
 def create_db_and_tables():
-    SQLModel.metadata.create_all(engine)
+    SQLModel.metadata.create_all(ENGINE)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Load the ML model
+    # setup infra
     create_db_and_tables()
     # yield to API server
     yield
@@ -45,12 +45,12 @@ async def route_query(
     question: str,
     source: Union[str, None] = DEFAULT_DOCUMENT_SOURCE
 ):
-    answer = dostuff(CHROMA_CLIENT, source, question) # pyright: ignore[reportArgumentType]
+    answer = dostuff(CHROMA_CLIENT, ENGINE, source, question) # pyright: ignore[reportArgumentType]
 
     # Save transaction to database
-    transaction = Transaction(question=question, response=answer)
-    with Session(engine) as session:
-        session.add(transaction)
+    item = HistoryItem(question=question, response=answer)
+    with Session(ENGINE) as session:
+        session.add(item)
         session.commit()
 
     log.info(f"\n{json.dumps(METRICS, indent=4)}")
@@ -59,10 +59,11 @@ async def route_query(
     }
 
 @app.get("/list")
-async def route_list() -> List[Transaction]:
-    with Session(engine) as session:
-        transactions = session.query(Transaction).all()
-        return transactions
+async def route_list() -> List[HistoryItem]:
+    log.debug("enter route_list")
+    results = list_history(ENGINE)
+    log.debug(f"list_history found {len(results)} items")
+    return results
 
 @app.post("/clean")
 async def route_clean(collection: Union[str, None] = CHROMA_COLLECTION_NAME):

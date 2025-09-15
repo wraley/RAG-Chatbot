@@ -226,9 +226,10 @@
   padding: 1.5rem;
   box-shadow: 0 10px 30px rgba(0,0,0,0.2);
   margin-bottom: 2rem;
-  max-height: 33vh;
   display: flex;
   flex-direction: column;
+  position: relative;
+  min-height: 150px;
 }
 
 .history-container h3 {
@@ -248,7 +249,7 @@
 .history-list {
   overflow-y: auto;
   flex: 1;
-  max-height: calc(33vh - 80px);
+  min-height: 0;
 }
 
 .no-history {
@@ -315,4 +316,39 @@
 
 .history-list::-webkit-scrollbar-thumb:hover {
   background: #a8a8a8;
+}
+
+/* Resize handle styles */
+.resize-handle {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 20px;
+  height: 20px;
+  cursor: se-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  border-bottom-right-radius: 12px;
+  transition: background-color 0.2s ease;
+}
+
+.resize-handle:hover {
+  background-color: rgba(102, 126, 234, 0.1);
+}
+
+.resize-handle:active {
+  background-color: rgba(102, 126, 234, 0.2);
+}
+
+.resize-icon {
+  font-size: 12px;
+  color: #323232;
+  transform: rotate(90deg);
+  line-height: 1;
+}
+
+.resize-handle:hover .resize-icon {
+  color: #667eea;
 }

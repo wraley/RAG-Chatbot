@@ -12,13 +12,19 @@ from sentence_transformers import SentenceTransformer
 from docx import Document
 from pypdf import PdfReader
 from chromadb.api import ClientAPI
+from sqlalchemy import Engine
+from sqlmodel import Session
+from models import HistoryItem
 
-from constants import CHROMA_COLLECTION_NAME, METADATA_KEY_FILEPATH, SUPPORTED_FILE_TYPES
+from constants import CHROMA_COLLECTION_NAME, METADATA_KEY_FILEPATH, PROMPT_FILE, SUPPORTED_FILE_TYPES
 from util import measure_time
 
 
 # Configure logging
 log = logging.getLogger('rag')
+PROMPT_TEMPLATE = ''
+with open(PROMPT_FILE, 'r') as f:
+    PROMPT_TEMPLATE = f.read()
 
 def get_all_embedded_files(collection: chromadb.Collection) -> Set[str]:
     results = collection.get()
@@ -149,7 +155,7 @@ def llm_query(prompt) -> str:
     log.info(f"Response: {answer}")
     return answer
 
-def dostuff(chroma_client: ClientAPI, source: str, question: str) -> str:
+def dostuff(chroma_client: ClientAPI, engine: Engine, source: str, question: str) -> str:
     collection = chroma_client.get_or_create_collection(name=CHROMA_COLLECTION_NAME)
     model = SentenceTransformer('all-MiniLM-L6-v2')
     
@@ -170,7 +176,15 @@ def dostuff(chroma_client: ClientAPI, source: str, question: str) -> str:
     context = "\n\n".join(result_document)
     log.debug(f"Retrieved {len(results['documents'][0])} chunks for context")
 
-    prompt = f"Answer the following based only on the context:\n\n{context}\n\nQuestion: {question}\nAnswer:"
+    chat_history: List[HistoryItem] = list_history(engine)
+    log.debug(f"Found transaction history to use as prompt context: {chat_history}")
+
+    prompt = PROMPT_TEMPLATE
+    prompt = prompt.replace("{{CONTEXT}}", context)
+    prompt = prompt.replace('{{QUESTION}}', question)
+    prompt = prompt.replace('{{HISTORY}}', str(chat_history))
+
+    # log.debug(f"Final prompt: {prompt}")
 
     return llm_query(prompt)
 
@@ -179,3 +193,8 @@ def clean(chroma_client: ClientAPI, collection: str):
         chroma_client.delete_collection(name=collection) # pyright: ignore[reportArgumentType]
     except chromadb.errors.NotFoundError: # pyright: ignore[reportAttributeAccessIssue]
         log.warning("Requested to delete collection with name 'test' with '--clean' but no such collection exists")
+
+def list_history(engine: Engine) -> List[HistoryItem]:
+    with Session(engine) as session:
+        items = session.query(HistoryItem).all()
+        return items
